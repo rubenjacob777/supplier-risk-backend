@@ -77,3 +77,41 @@ def add_order():
     cur.close()
     conn.close()
     return jsonify({"id": new_id}), 201
+
+
+@bp.route("/api/reviews", methods=["POST"])
+@token_required
+def add_review():
+    data = request.get_json(silent=True) or {}
+    try:
+        supplier_id = int(data.get("supplier_id"))
+        quality = int(data.get("quality"))
+        communication = int(data.get("communication"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Please choose a quality and communication score"}), 400
+
+    if not 1 <= quality <= 10:
+        return jsonify({"error": "Quality must be between 1 and 10"}), 400
+    if not 1 <= communication <= 5:
+        return jsonify({"error": "Communication must be between 1 and 5"}), 400
+
+    comment = (data.get("comment") or "").strip()[:500]
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM suppliers WHERE supplier_id = %s;", (supplier_id,))
+    if cur.fetchone() is None:
+        cur.close()
+        conn.close()
+        return jsonify({"error": "Supplier not found"}), 404
+
+    cur.execute(
+        """INSERT INTO supplier_reviews (supplier_id, user_id, quality, communication, comment)
+           VALUES (%s, %s, %s, %s, %s) RETURNING review_id;""",
+        (supplier_id, int(request.user["sub"]), quality, communication, comment or None),
+    )
+    new_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify({"id": new_id}), 201
